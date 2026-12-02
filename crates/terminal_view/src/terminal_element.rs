@@ -440,7 +440,7 @@ impl TerminalElement {
         grid: impl Iterator<Item = T>,
         start_line_offset: i32,
         text_style: &TextStyle,
-        hyperlink: Option<(HighlightStyle, &Range)>,
+        hyperlinks: &[(HighlightStyle, &Range)],
         minimum_contrast: f32,
         cx: &App,
     ) -> (
@@ -530,7 +530,7 @@ impl TerminalElement {
                             bg,
                             theme,
                             text_style,
-                            hyperlink,
+                            hyperlinks,
                             minimum_contrast,
                             &mut contrast_cache,
                         );
@@ -877,7 +877,7 @@ impl TerminalElement {
         bg: Color,
         colors: &Theme,
         text_style: &TextStyle,
-        hyperlink: Option<(HighlightStyle, &Range)>,
+        hyperlinks: &[(HighlightStyle, &Range)],
         minimum_contrast: f32,
         contrast_cache: &mut HashMap<(Hsla, Hsla), Hsla>,
     ) -> TextRun {
@@ -936,9 +936,7 @@ impl TerminalElement {
             strikethrough,
         };
 
-        if let Some((style, range)) = hyperlink
-            && range.contains(point)
-        {
+        if let Some((style, _)) = hyperlinks.iter().find(|(_, range)| range.contains(point)) {
             if let Some(underline) = style.underline {
                 result.underline = Some(underline);
             }
@@ -1016,6 +1014,10 @@ impl TerminalElement {
                 if hitbox.is_hovered(window) {
                     terminal.update(cx, |terminal, cx| {
                         terminal.mouse_move(e, mouse_input_mode, cx);
+                    })
+                } else {
+                    terminal.update(cx, |terminal, cx| {
+                        terminal.clear_hovered_url(cx);
                     })
                 }
             }
@@ -1366,6 +1368,35 @@ impl Element for TerminalElement {
                     }
                 });
 
+                let (hovered_url, vi_cursor_url) = {
+                    let terminal = self.terminal.read(cx);
+                    (
+                        terminal.hovered_url().cloned(),
+                        terminal.vi_cursor_url().cloned(),
+                    )
+                };
+                let detected_url_style = HighlightStyle {
+                    underline: Some(UnderlineStyle {
+                        thickness: px(1.0),
+                        color: None,
+                        wavy: false,
+                    }),
+                    ..HighlightStyle::default()
+                };
+                // Earlier entries take precedence, so the modifier-triggered link
+                // highlight keeps its color when it overlaps a detected URL.
+                let hyperlinks = hover_match
+                    .as_ref()
+                    .map(|hover_match| (link_style, hover_match))
+                    .into_iter()
+                    .chain(
+                        hovered_url
+                            .iter()
+                            .chain(vi_cursor_url.iter())
+                            .map(|detected_url| (detected_url_style, &detected_url.range)),
+                    )
+                    .collect::<Vec<_>>();
+
                 let scroll_top = self.terminal_view.read(cx).scroll_top;
                 let hyperlink_tooltip = hover_tooltip.map(|hover_tooltip| {
                     let offset = dimensions.bounds.origin - point(px(0.), scroll_top);
@@ -1430,9 +1461,7 @@ impl Element for TerminalElement {
                         cells.iter(),
                         0,
                         &text_style,
-                        hover_match
-                            .as_ref()
-                            .map(|hover_match| (link_style, hover_match)),
+                        &hyperlinks,
                         minimum_contrast,
                         cx,
                     )
@@ -1461,9 +1490,7 @@ impl Element for TerminalElement {
                             .flat_map(|(_, line_cells)| line_cells),
                         rows_above_viewport as i32,
                         &text_style,
-                        hover_match
-                            .as_ref()
-                            .map(|hover_match| (link_style, hover_match)),
+                        &hyperlinks,
                         minimum_contrast,
                         cx,
                     )
@@ -2429,7 +2456,7 @@ mod tests {
                     *bg,
                     theme,
                     &TextStyle::default(),
-                    None,
+                    &[],
                     minimum_contrast,
                     contrast_cache,
                 )

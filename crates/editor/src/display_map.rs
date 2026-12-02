@@ -164,6 +164,7 @@ pub enum HighlightKey {
     BufferSearchHighlights,
     ConsoleAnsiHighlight(usize),
     DebugStackFrameLine,
+    DetectedLink,
     DocumentHighlightRead,
     DocumentHighlightWrite,
     EditPredictionHighlight,
